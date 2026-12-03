@@ -12,7 +12,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GODOT = Path.home() / "Applications/Godot.app/Contents/MacOS/Godot"
 GODOT = os.environ.get("GODOT_BIN") or shutil.which("godot") or str(DEFAULT_GODOT)
-SUITES = ("rules", "match", "art")
+SUITES = ("rules", "match", "art", "profile", "bots")
+UI_SUITES = ("ui", "profile_ui")
 ENGINE_ERROR = re.compile(r"(?m)^(?:SCRIPT ERROR|ERROR|WARNING):")
 MUTATIONS = (
     ("score surplus only", "rules", "rules", "\t\treturn won\n", "\t\treturn won - bid\n"),
@@ -26,15 +27,21 @@ MUTATIONS = (
     ("show Dark hand before bids are locked", "match", "match", "phase != BIDDING:", "phase == BIDDING:"),
     ("do not rotate dealer", "match", "match", "dealer = _next(dealer)", "dealer = (dealer + 0) % player_count"),
     ("lose winner's lead", "match", "match", "actor = winner_seat", "actor = _next(winner_seat)"),
+    ("allow a stale profile to overwrite progress", "profile", "profile", " or not unchanged", ""),
+    ("resume without restoring completed rounds", "profile", "profile", 'game.restore_completed_rounds(saved["rounds"])', "game.restore_completed_rounds([])"),
+    ("permit recording incomplete games", "profile", "profile", " or game.phase != Match.COMPLETE", ""),
+    ("Rowan ignores known cards", "opponents", "bots", "_threat_count(move, trump, knowledge)", "_threat_count(move, trump, {})"),
+    ("Mara ignores which opponents can follow", "opponents", "bots", "if can_follow or can_trump:", "if can_follow or can_trump or seat != -1:"),
+    ("Finn never blunders", "opponents", "bots", "BLUNDER_CHANCE := 0.045", "BLUNDER_CHANCE := 0.0"),
 )
 
 
 def run_suite(root, suite):
-    flags = [] if suite == "ui" else ["--headless"]
+    flags = [] if suite in UI_SUITES else ["--headless"]
     try:
         proc = subprocess.run(
             [GODOT, *flags, "--path", str(root), "-s", f"res://tests/{suite}_test.gd"],
-            capture_output=True, text=True, timeout=90 if suite == "ui" else 30, check=False,
+            capture_output=True, text=True, timeout=90 if suite in UI_SUITES else 30, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"Could not run Godot ({GODOT}): {exc}") from exc
@@ -74,7 +81,7 @@ def main():
     parser.add_argument("--mutations", action="store_true", help="also run mutation checks in a temporary project copy")
     parser.add_argument("--ui", action="store_true", help="also play a match through real window clicks")
     args = parser.parse_args()
-    for suite in (*SUITES, "ui") if args.ui else SUITES:
+    for suite in (*SUITES, *UI_SUITES) if args.ui else SUITES:
         failures, output = run_suite(ROOT, suite)
         print(output, end="")
         if failures:

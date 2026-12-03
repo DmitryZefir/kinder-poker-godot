@@ -48,7 +48,7 @@ Let `bid` be the player's bid, `won` their tricks taken, and `factor` the round'
 - Launch full-screen by default. Keep the table legible with five seats and nine cards in the human's hand.
 - Card-room direction: deep teal felt, warm ivory, brass accents. No casino presentation. Show the current round, the dealer, the turn, the revealed trump when applicable, and tricks won against each player's bid. Show which human cards are legal without revealing other hands.
 - Live **Scorecard**: one row per round, with **Bid** and **Points** grouped under each player and a running **Total**. Visually distinguish the round modes. The supplied table illustrates layout, not numerical scoring.
-- **Stats** is separate from the current match. **Continue Game** resumes an autosaved match at a round boundary; starting or abandoning an incomplete match does not affect Stats.
+- **Stats** is separate from the current match and shows cumulative points, matches played, and wins (including shared first places). **Continue Game** resumes the same deal at the beginning of the saved round. Autosave at match start and after each finished round. Starting a new match asks before replacing an active checkpoint; replacing or abandoning a match does not affect Stats.
 - Original card back: **Twin Spades**, width:height **5:7**. Two outward-facing ivory spades reflected around a brass diamond on a midnight-teal field, with a double border and rotated corner ornaments. It must look identical when rotated 180° and have no lettering. Prefer a vector master.
 
 ## Opponents

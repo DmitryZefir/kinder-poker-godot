@@ -134,6 +134,17 @@ func advance_round() -> bool:
 	_deal()
 	return true
 
+## Rebuild a round-boundary checkpoint from validated [bids, tricks] rows.
+## Running every deal reproduces the dealer rotation and shuffle RNG stream.
+func restore_completed_rounds(rows: Array) -> void:
+	assert(round_number == 1 and round_history.is_empty() and rows.size() < R.ROUND_COUNT)
+	for row: Array in rows:
+		for seat in player_count:
+			bids[seat] = int(row[0][seat])
+			taken[seat] = int(row[1][seat])
+		_finish_round()
+		advance_round()
+
 func winners() -> Array[int]:
 	var result: Array[int] = []
 	if phase == COMPLETE:

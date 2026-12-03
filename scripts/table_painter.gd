@@ -45,9 +45,12 @@ func paint(control: Control) -> void:
 		_setup()
 	else:
 		_table(g)
-		match String(c.overlay):
-			"scorecard": _scorecard(g)
-			"leave": _confirm_leave()
+	if not c.profile_note.is_empty():
+		_center(c.profile_note, Vector2(c.size.x * 0.5, 120), 17, GOLD)
+	match String(c.overlay):
+		"scorecard": _scorecard(g)
+		"stats": _stats()
+		"leave", "replace", "unsaved": _confirm_match_change()
 
 func _box(area: Rect2, fill: Color, edge: Color = Color.TRANSPARENT, radius: int = 12, border: int = 1) -> void:
 	var key := "%s/%s/%d/%d" % [fill.to_html(), edge.to_html(), radius, border]
@@ -111,9 +114,10 @@ func _header(g: Match) -> void:
 		for i in R.ROUND_COUNT:
 			var color := round_color if i + 1 == g.round_number else (Color("597c6c") if i + 1 < g.round_number else Color("293e3d"))
 			_box(Rect2(start + i * 9.6, 60, 6.4, 3.0), color, Color.TRANSPARENT, 1)
-		_button("scorecard", "Scorecard", Rect2(w - 431, 25, 122, 44))
-		_button("new", "New Game", Rect2(w - 297, 25, 121, 44))
+		_button("scorecard", "Scorecard", Rect2(w - 525, 25, 122, 44))
+		_button("new", "Main Menu", Rect2(w - 298, 25, 122, 44))
 	var fullscreen: bool = c.get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	_button("stats", "Stats", Rect2(w - (391 if g != null else 259), 25, 81, 44))
 	_button("fullscreen", "Windowed" if fullscreen else "Full Screen", Rect2(w - 164, 25, 124, 44))
 
 func _setup() -> void:
@@ -150,8 +154,11 @@ func _setup() -> void:
 		_opponent_tile(i, tile)
 	_line(Vector2(x, right.end.y - 108), Vector2(right.end.x - 34, right.end.y - 108), Color("415d54"))
 	_txt("%d / 4 SELECTED" % c.selected.size(), Vector2(x, right.end.y - 60), 16, GOLD)
-	_right("28 rounds", Vector2(right.end.x - 254, right.end.y - 60), 16, SOFT)
-	_button("start", "Start Match", Rect2(right.end.x - 221, right.end.y - 88, 186, 51), true, c.selected.size() >= 2)
+	var saved: bool = c.profile != null and c.profile.has_checkpoint()
+	if saved:
+		_txt("SAVED AT ROUND %02d" % c.profile.checkpoint_round(), Vector2(x, right.end.y - 36), 13, SOFT)
+		_button("continue", "Continue Game", Rect2(right.end.x - 421, right.end.y - 88, 186, 51), true)
+	_button("start", "Start Match", Rect2(right.end.x - 221, right.end.y - 88, 186, 51), not saved, c.selected.size() >= 2)
 
 func _opponent_tile(index: int, tile: Rect2) -> void:
 	var profile: Dictionary = Bots.ROSTER[index]
@@ -334,7 +341,10 @@ func _actions(g: Match, v: Dictionary, mid: float, h: float) -> void:
 				winners.append(c.seat_name(seat))
 			var verdict := "%s tie for first" % " and ".join(winners) if winners.size() > 1 else ("You win!" if winners[0] == "You" else "%s wins" % winners[0])
 			_center(verdict, Vector2(mid, y), 34, GOLD, true)
-			_center("Final scores are in the scorecard.", Vector2(mid, y + 33), 17, SOFT)
+			if c.completion_saved:
+				_center("Final scores are in the scorecard.", Vector2(mid, y + 33), 17, SOFT)
+			else:
+				_button("retry", "Retry Save", Rect2(mid - 82, button_y, 164, 45), true)
 
 func _hand(g: Match, v: Dictionary, mid: float, h: float) -> void:
 	var hand: Array[int] = v["hand"]
@@ -432,13 +442,68 @@ func _scorecard(g: Match) -> void:
 	_button("up", "Earlier", Rect2(panel.end.x - 234, footer - 25, 94, 37), false, c.score_scroll > 0)
 	_button("down", "Later", Rect2(panel.end.x - 128, footer - 25, 94, 37), false, c.score_scroll < R.ROUND_COUNT - SCORE_ROWS)
 
-func _confirm_leave() -> void:
+func _stats() -> void:
+	c.hits.clear()
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.02, 0.06, 0.07, 0.82))
+	var width := 940.0
+	var p := (c.size - Vector2(width, 702)) * 0.5
+	var panel := Rect2(p, Vector2(width, 702))
+	_box(panel, Color("132c2e"), Color("b1996d"), 20, 2)
+	_txt("Lifetime Stats", p + Vector2(34, 59), 42, TEXT, true)
+	var matches: int = c.profile.match_count() if c.profile != null else 0
+	var subtitle := "%d completed %s · This device" % [matches, "match" if matches == 1 else "matches"]
+	_txt(subtitle, p + Vector2(36, 87), 17, SOFT)
+	_button("close", "Close", Rect2(panel.end.x - 120, p.y + 32, 86, 40))
+	var left := p.x + 34
+	var grid := width - 68
+	var y := p.y + 118
+	_box(Rect2(left, y, grid, 44), Color("213e3c"), Color("48615b"), 9)
+	_txt("PLAYER", Vector2(left + 18, y + 28), 14, SOFT)
+	_right("GAMES", Vector2(left + 510, y + 28), 14, SOFT)
+	_right("WINS", Vector2(left + 648, y + 28), 14, SOFT)
+	_right("TOTAL POINTS", Vector2(left + grid - 21, y + 28), 14, GOLD)
+	var rows: Dictionary = c.profile.stats() if c.profile != null else {}
+	for i in Bots.ROSTER.size() + 1:
+		var top := y + 49 + i * 48.0
+		var label: String = "You" if i == 0 else Bots.ROSTER[i - 1]["name"]
+		var color := GOLD if i == 0 else Color(Bots.ROSTER[i - 1]["color"])
+		var id: String = "you" if i == 0 else Bots.IDS[i - 1]
+		var stats: Dictionary = rows.get(id, {"games": 0, "wins": 0, "points": 0})
+		_box(Rect2(left, top, grid, 46), Color("24403b") if i == 0 else (Color("193233") if i % 2 == 0 else Color("172f30")), Color("6f896d") if i == 0 else Color.TRANSPARENT, 6)
+		c.draw_circle(Vector2(left + 26, top + 23), 6, color, true, -1, true)
+		_txt(label, Vector2(left + 47, top + 29), 22, TEXT, true)
+		if i > 0:
+			_txt(Bots.ROSTER[i - 1]["style"], Vector2(left + 184, top + 28), 15, SOFT)
+		_right(str(stats["games"]), Vector2(left + 510, top + 29), 18, SOFT)
+		_right(str(stats["wins"]), Vector2(left + 648, top + 29), 18, SOFT)
+		var points: int = stats["points"]
+		_right(str(points), Vector2(left + grid - 21, top + 29), 20, GOLD if points >= 0 else Color("eba1a0"))
+	var footer := "Finish a match to start tracking points." if matches == 0 else "Only completed matches count. Tied first places count as wins."
+	_txt(footer, Vector2(left + 1, panel.end.y - 31), 16, SOFT)
+
+func _confirm_match_change() -> void:
 	c.hits.clear()
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.02, 0.06, 0.07, 0.82))
 	var center := c.size * 0.5
-	var area := Rect2(center - Vector2(285, 114), Vector2(570, 202))
+	var area := Rect2(center - Vector2(326, 114), Vector2(652, 202))
 	_box(area, DARK, GOLD, 15, 2)
-	_center("Leave this match?", center + Vector2(0, -52), 35, TEXT, true)
-	_center("Progress in this match will be lost.", center + Vector2(0, -14), 19, SOFT)
-	_button("close", "Keep Playing", Rect2(center + Vector2(-166, 15), Vector2(155, 44)), true)
-	_button("leave", "Leave Match", Rect2(center + Vector2(11, 15), Vector2(155, 44)), false, true, true)
+	var replace: bool = c.overlay == "replace"
+	var can_resume: bool = c.profile != null and c.profile.has_checkpoint()
+	var heading := "Return to the main menu?"
+	var description := "Continue Game returns you to the start of the saved round." if can_resume else "Progress in this match will be lost."
+	var safe := "Keep Playing"
+	var action := "Main Menu"
+	if replace:
+		heading = "Replace the saved match?"
+		description = "The old checkpoint will be replaced; lifetime stats are kept."
+		safe = "Keep Saved Match"
+		action = "Start New Match"
+	elif c.overlay == "unsaved":
+		heading = "Discard unsaved results?"
+		description = "These points have not been added to your lifetime stats."
+		safe = "Keep Results"
+		action = "Discard Results"
+	_center(heading, center + Vector2(0, -52), 34, TEXT, true)
+	_center(description, center + Vector2(0, -14), 17, SOFT)
+	_button("close", safe, Rect2(center + Vector2(-203, 15), Vector2(191, 44)), true)
+	_button("replace" if replace else "leave", action, Rect2(center + Vector2(12, 15), Vector2(191, 44)), false, true, true)

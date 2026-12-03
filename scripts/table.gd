@@ -3,11 +3,15 @@ extends Control
 const R := preload("res://scripts/rules.gd")
 const Match := preload("res://scripts/match.gd")
 const Bots := preload("res://scripts/opponents.gd")
+const Profile := preload("res://scripts/profile.gd")
 const Painter := preload("res://scripts/table_painter.gd")
 const BOT_DELAY := 0.36
 const TRICK_HOLD := 1.10
 
 var game: Match
+var profile: Profile
+var profile_note := ""
+var completion_saved := true
 var selected: Array[int] = [0, 1, 2]
 var roster: Array[int] = []
 var overlay := ""
@@ -20,12 +24,18 @@ var pointer := Vector2(-100, -100)
 var last_trick: Dictionary = {}
 var _press := ""
 var _timer := BOT_DELAY
+var _deal_seed: int
+var _match_id := ""
 var _bot_rng := RandomNumberGenerator.new()
 var _painter := Painter.new()
 
 func _ready() -> void:
 	get_window().min_size = Vector2i(850, 620)
 	resized.connect(queue_redraw)
+	if profile == null and not manual_tick and OS.get_cmdline_user_args().is_empty() and DisplayServer.get_name() != "headless":
+		profile = Profile.new()
+	if profile != null and not profile.ready:
+		profile_note = "Profile could not be read. Saved data was left unchanged."
 	_run_capture_if_requested()
 
 func _draw() -> void:
@@ -73,6 +83,10 @@ func _play(seat: int, move: Vector2i) -> void:
 	if game.trick.is_empty():
 		last_trick = game.trick_history.back()
 		hold = TRICK_HOLD
+		if game.phase == Match.ROUND_END:
+			_save_checkpoint()
+		elif game.phase == Match.COMPLETE:
+			_save_completion()
 	queue_redraw()
 
 func _next_round() -> void:
@@ -81,15 +95,62 @@ func _next_round() -> void:
 		_timer = BOT_DELAY
 		queue_redraw()
 
-func _start(seed_value: int) -> void:
-	roster = selected.duplicate()
-	game = Match.new(roster.size() + 1, seed_value)
-	_bot_rng.seed = seed_value + 991
+func _start(seed_value: int, replace_existing: bool = false) -> void:
+	var next_roster := selected.duplicate()
+	var next_id := Crypto.new().generate_random_bytes(16).hex_encode() if profile != null else ""
+	var next_game := Match.new(next_roster.size() + 1, seed_value)
+	var next_rng := RandomNumberGenerator.new()
+	next_rng.seed = seed_value + 991
+	if replace_existing:
+		if profile == null or not profile.save_checkpoint(next_id, seed_value, next_roster, next_game, next_rng.state, true):
+			profile_note = "Could not replace the saved match. The existing checkpoint was kept."
+			queue_redraw()
+			return
+		profile_note = ""
+	roster = next_roster
+	_match_id = next_id
+	_deal_seed = seed_value
+	game = next_game
+	_bot_rng = next_rng
+	_reset_turn_presentation()
+	if not replace_existing:
+		_save_checkpoint()
+
+func _resume() -> void:
+	if profile == null or not profile.has_checkpoint():
+		return
+	var checkpoint := profile.restore_checkpoint()
+	_match_id = checkpoint["id"]
+	_deal_seed = checkpoint["seed"]
+	roster = checkpoint["roster"]
+	selected = roster.duplicate()
+	game = checkpoint["game"]
+	_bot_rng.seed = _deal_seed + 991
+	_bot_rng.state = checkpoint["bot_state"]
+	_reset_turn_presentation()
+
+func _reset_turn_presentation() -> void:
 	overlay = ""
 	pending_seven = false
 	last_trick = {}
 	hold = 0.0
+	completion_saved = true
 	_timer = BOT_DELAY
+	queue_redraw()
+
+func _save_checkpoint() -> void:
+	if profile == null:
+		return
+	if profile.save_checkpoint(_match_id, _deal_seed, roster, game, _bot_rng.state):
+		profile_note = ""
+	elif profile.ready:
+		profile_note = "Progress could not be saved. Any previous checkpoint was kept."
+
+func _save_completion() -> void:
+	if profile == null:
+		return
+	completion_saved = profile.record_completion(_match_id, roster, game)
+	profile_note = "" if completion_saved else "Results could not be saved. Lifetime points were not updated."
 	queue_redraw()
 
 func seat_name(seat: int) -> String:
@@ -177,10 +238,15 @@ func _activate(id: String) -> void:
 			_close_overlay()
 		elif overlay == "scorecard" and id in ["up", "down"]:
 			_scroll(-6 if id == "up" else 6)
-		elif overlay == "leave" and id == "leave":
+		elif overlay in ["leave", "unsaved"] and id == "leave":
+			if overlay == "unsaved" and profile.ready:
+				profile_note = ""
 			game = null
 			pending_seven = false
 			_close_overlay()
+		elif overlay == "replace" and id == "replace" and game == null and selected.size() >= 2:
+			_close_overlay()
+			_start(8872 if manual_tick else randi(), true)
 		return
 	if id.begins_with("pick:") and game == null:
 		var index := int(id.get_slice(":", 1))
@@ -189,15 +255,27 @@ func _activate(id: String) -> void:
 		elif selected.size() < 4:
 			selected.append(index)
 	elif id == "start" and game == null and selected.size() >= 2:
-		_start(8872 if manual_tick else randi())
+		if profile != null and profile.has_checkpoint():
+			overlay = "replace"
+		else:
+			_start(8872 if manual_tick else randi())
+	elif id == "continue" and game == null:
+		_resume()
 	elif id == "fullscreen":
 		_toggle_fullscreen()
+	elif id == "stats":
+		overlay = "stats"
+	elif id == "retry" and game != null and game.phase == Match.COMPLETE:
+		_save_completion()
 	elif id == "scorecard" and game != null:
 		overlay = "scorecard"
 		score_scroll = clampi(game.round_number - Painter.SCORE_ROWS, 0, R.ROUND_COUNT - Painter.SCORE_ROWS)
 	elif id == "new" and game != null:
 		if game.phase == Match.COMPLETE:
-			game = null
+			if completion_saved:
+				game = null
+			else:
+				overlay = "unsaved"
 		else:
 			overlay = "leave"
 	elif id == "next" and hold == 0.0:
@@ -234,7 +312,20 @@ func _capture(options: Dictionary) -> void:
 		get_window().mode = Window.MODE_WINDOWED
 		get_window().size = Vector2i(int(xy[0]), int(xy[1]))
 	var scene: String = options.get("--scene", "table")
-	if scene != "setup":
+	if scene in ["stats", "resume"]:
+		profile = Profile.new("")
+		_start(8872)
+		var count := R.ROUND_COUNT if scene == "stats" else 3
+		for i in count:
+			while game.phase in [Match.BIDDING, Match.PLAYING]:
+				_step_active()
+			if game.phase == Match.ROUND_END and (scene == "stats" or i + 1 < count):
+				_next_round()
+		if scene == "stats":
+			_activate("stats")
+		else:
+			game = null
+	elif scene != "setup":
 		selected = [0, 1, 2, 3]
 		_start(8872)
 		var target_round := 20 if scene in ["dark", "scorecard"] else 9
