@@ -244,17 +244,19 @@ func _human_plate(g: Match, mid: float, h: float) -> void:
 	_plate(Rect2(mid - 109, h - 85, 218, 66), "You", GOLD, g.totals[0], g.taken[0], g.bids[0], active, g.dealer == 0)
 
 func _trump(g: Match, x: float, center_y: float) -> void:
-	var p := Vector2(x - 53, center_y - 32)
+	var p := Vector2(x - 60, center_y - 40)
+	var card_size := Vector2(68, 68 * 1.4)
+	var label_y := p.y + card_size.y + 32
 	if g.indicator != R.NONE:
-		card.face(c, Rect2(p + Vector2(51, 7), Vector2(54, 75.6)), g.indicator)
-		card.back(c, Rect2(p + Vector2(25, 0), Vector2(54, 75.6)))
+		card.face(c, Rect2(p + Vector2(54, 8), card_size), g.indicator)
+		card.back(c, Rect2(p + Vector2(21, 0), card_size))
 	else:
-		card.back(c, Rect2(p + Vector2(28, 0), Vector2(54, 75.6)))
+		card.back(c, Rect2(p + Vector2(26, 0), card_size))
 	if g.trump != R.NONE:
-		card.suit_icon(c, g.trump, Vector2(x - 28, p.y + 104), 15, GOLD)
-		_txt("Trump", Vector2(x - 15, p.y + 110), 16, GOLD)
+		card.suit_icon(c, g.trump, Vector2(x - 28, label_y - 6), 15, GOLD)
+		_txt("Trump", Vector2(x - 15, label_y), 16, GOLD)
 	else:
-		_center("No trump", Vector2(x, p.y + 110), 16, SOFT)
+		_center("No trump", Vector2(x, label_y), 16, SOFT)
 
 func _trick(g: Match, v: Dictionary, mid: float, y: float) -> void:
 	var shown: Array[Vector2i] = v["trick"]
@@ -268,7 +270,7 @@ func _trick(g: Match, v: Dictionary, mid: float, y: float) -> void:
 		return
 	if shown.is_empty() and g.phase != Match.PLAYING:
 		return
-	var width := 75.0
+	var width := 90.0
 	var gap := 15.0
 	var left := mid - (width * g.player_count + gap * (g.player_count - 1)) * 0.5
 	for i in g.player_count:

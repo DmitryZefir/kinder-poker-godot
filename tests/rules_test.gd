@@ -61,7 +61,7 @@ func _initialize() -> void:
 	expect(R.winner([play(ck), play(cj), play(h4)], R.HEARTS), 2, "trump beats led suit")
 	expect(R.winner([play(ha), win, play(h4)], R.HEARTS), 1, "win beats ace of trump")
 	expect(R.winner([win, play(ha), play(cj)], R.NONE), 0, "win works in no-trump")
-	expect(R.winner([drop, play(s6), play(d14)], R.NONE), 1, "real six beats discard")
+	expect(R.winner([drop, play(s2), play(d14)], R.NONE), 1, "real two of spades beats discard without trump")
 	expect(R.winner([drop, play(s2), play(d14)], R.SPADES), 1, "discard cannot win even against two")
 	expect(R.winner([drop, play(c2), play(d14)], R.SPADES), 1, "discard cannot win as the only trump")
 	expect(R.winner([drop, play(c2), play(d14), play(cj)], R.NONE), 3, "fallback led suit from first response")
