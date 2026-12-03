@@ -12,7 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GODOT = Path.home() / "Applications/Godot.app/Contents/MacOS/Godot"
 GODOT = os.environ.get("GODOT_BIN") or shutil.which("godot") or str(DEFAULT_GODOT)
-SUITES = ("rules", "match")
+SUITES = ("rules", "match", "art")
 ENGINE_ERROR = re.compile(r"(?m)^(?:SCRIPT ERROR|ERROR|WARNING):")
 MUTATIONS = (
     ("score surplus only", "rules", "rules", "\t\treturn won\n", "\t\treturn won - bid\n"),
@@ -30,15 +30,16 @@ MUTATIONS = (
 
 
 def run_suite(root, suite):
+    flags = [] if suite == "ui" else ["--headless"]
     try:
         proc = subprocess.run(
-            [GODOT, "--headless", "--path", str(root), "-s", f"res://tests/{suite}_test.gd"],
-            capture_output=True, text=True, timeout=30, check=False,
+            [GODOT, *flags, "--path", str(root), "-s", f"res://tests/{suite}_test.gd"],
+            capture_output=True, text=True, timeout=90 if suite == "ui" else 30, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"Could not run Godot ({GODOT}): {exc}") from exc
-    output = proc.stdout + proc.stderr
-    result = re.search(rf"(?m)^RESULT {suite}: ([1-9]\d*) checks, (\d+) failed$", output)
+    output = re.sub(r"(?m)^(Godot Engine [^\n]+) - https://godotengine\.org$", r"\1", proc.stdout) + proc.stderr
+    result = re.search(rf"(?im)^RESULT {suite}: ([1-9]\d*) checks, (\d+) failed$", output)
     if not result or ENGINE_ERROR.search(output):
         raise SystemExit(f"Invalid output from Godot running {suite}:\n{output}")
     if proc.returncode != (0 if int(result[2]) == 0 else 1):
@@ -71,8 +72,9 @@ def mutations():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mutations", action="store_true", help="also run mutation checks in a temporary project copy")
+    parser.add_argument("--ui", action="store_true", help="also play a match through real window clicks")
     args = parser.parse_args()
-    for suite in SUITES:
+    for suite in (*SUITES, "ui") if args.ui else SUITES:
         failures, output = run_suite(ROOT, suite)
         print(output, end="")
         if failures:
